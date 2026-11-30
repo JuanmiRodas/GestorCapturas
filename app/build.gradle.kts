@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.screenshotmanager"
         minSdk = 30
         targetSdk = 35
-        versionCode = 17
-        versionName = "2.6"
+        versionCode = 18
+        versionName = "2.7"
 
         // ML Kit bundles native code; only 64-bit ARM phones are targeted, which keeps the APK small.
         ndk {

@@ -46,6 +46,17 @@ object Pcloud {
     private val SESSION_ERRORS = setOf(1000, 2000, 2094, 2095)
     private const val DEVICE_NAME = "Gestor de capturas (Android)"
 
+    /**
+     * pCloud now rejects logins without "os" (error 1149); 4 is the value its own website sends.
+     * The session asks for the longest life pCloud allows (2 years, or 62 days unused).
+     */
+    private val LOGIN_PARAMS = mapOf(
+        "os" to "4",
+        "osversion" to "0.0.0",
+        "authexpire" to "63072000",
+        "authinactiveexpire" to "5356800",
+    )
+
     fun isConnected(context: Context) = prefs(context).getString("auth", null) != null
 
     /** pCloud rejected the saved session (web logins in particular expire); the user must log in again. */
@@ -130,7 +141,7 @@ object Pcloud {
     }
 
     private fun sendEmailCode(host: String, email: String): String? = try {
-        val json = call(host, "user/sendemailtfamail", mapOf("email" to email, "language" to Locale.getDefault().language))
+        val json = call(host, "user/sendemailtfamail", mapOf("email" to email, "os" to "4", "language" to Locale.getDefault().language))
         if (json.optInt("result") == 0) null else errorOf(json)
     } catch (e: IOException) {
         e.message ?: e.toString()
@@ -195,7 +206,12 @@ object Pcloud {
         for (host in HOSTS) {
             val json = runCatching { call(host, "userinfo", mapOf("auth" to token)) }.getOrNull() ?: continue
             if (json.optInt("result") == 0) {
-                saveLogin(context, host, token, json.optString("email").ifBlank { null })
+                // The website's session expires within hours; ask for a long-lived token of our own.
+                val lasting = runCatching {
+                    call(host, "userinfo", deviceParams(context) + mapOf("auth" to token, "getauth" to "1")).optString("auth")
+                }.getOrNull()?.ifBlank { null }
+                AppLog.i("pCloud web login: ${if (lasting != null && lasting != token) "got a long-lived token" else "kept the website token"}")
+                saveLogin(context, host, lasting ?: token, json.optString("email").ifBlank { null })
                 return true
             }
         }
@@ -208,7 +224,7 @@ object Pcloud {
         val id = prefs.getString("device_id", null) ?: UUID.randomUUID().toString().also {
             prefs.edit().putString("device_id", it).apply()
         }
-        return mapOf("device" to DEVICE_NAME, "deviceid" to id)
+        return mapOf("device" to DEVICE_NAME, "deviceid" to id) + LOGIN_PARAMS
     }
 
     fun logout(context: Context) {
